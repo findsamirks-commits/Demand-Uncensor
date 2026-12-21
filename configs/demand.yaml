@@ -1,0 +1,37 @@
+# Demand-Uncensor Configuration
+seed: 7
+
+data:
+  days: 120
+  train_fraction: 0.70      # 84 fitting days, 36 holdout days at days=120
+  cover: 0.85               # Poisson inventory draw centered at 85% of true mean
+  skus:
+    - Milk-1L
+    - Curd-400g
+    - Paneer-200g
+    - Bread-400g
+    - Eggs-6pc
+  hubs:
+    - Gurgaon-01
+    - Noida-02
+    - Bengaluru-03
+
+model:
+  min_mu: 0.05
+  max_mu: 10000.0
+  min_r: 0.05
+  max_r: 500.0
+  confidence: 0.90          # Nominal Wald confidence level
+
+optimizer:
+  max_iter: 400
+  x_tol: 1.0e-6
+  f_tol: 1.0e-6
+
+eval:
+  lead_time: 2              # Days covered by each order-up-to replenishment cycle
+  service: 0.95             # Target cycle service quantile
+
+bridge:
+  tft_weight: 0.50          # Blend weight on retail-demand-tft forecast mean when present
+  case_pack: 6              # Case-pack multiple for order_up_to rounding
