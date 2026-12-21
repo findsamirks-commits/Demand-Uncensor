@@ -2,6 +2,8 @@
 
 A censored negative binomial for the sales an empty shelf hid.
 
+Live app: [demand-uncensor.streamlit.app](https://demand-uncensor.streamlit.app)
+
 A dark store that sells through milk by 10 a.m. records the stock it had, and the ledger stops there. The next replenishment cycle, trained on those sales, can order the same short quantity again. On a sellout day the likelihood uses P(demand ≥ inventory). On a day with stock left it uses P(demand = sales).
 
 The mean μ and dispersion r are fit by Nelder-Mead. Variance is μ + μ² / r. Two shelf summaries sit beside the fit: the average of units sold, and the average of days that still had stock at the close.
