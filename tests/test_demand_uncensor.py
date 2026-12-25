@@ -10,7 +10,7 @@ from src.baselines import drop_stockouts_mean, sales_mean
 from src.bridge import ReplenishmentBridge
 from src.data import make_panel
 from src.eval import fill_from_fits, recovery
-from src.fit import fit_panel, fit_series, fits_frame
+from src.fit import fit_panel
 from src.nb import (
     censored_log_likelihood,
     conditional_expected_demand,
@@ -41,7 +41,6 @@ def test_conditional_expectation_above_threshold() -> None:
 
     assert np.all(cond >= inv)
     assert np.all(exc >= 0.0)
-    # Direct finite sum verification at inventory=15
     p = r / (r + mu)
     k = np.arange(15, 250)
     pmf = nbinom.pmf(k, r, p)
@@ -66,20 +65,25 @@ def test_zero_inventory_days_are_uninformative() -> None:
     np.testing.assert_allclose(ll_with_zero, ll_without_zero, atol=1e-12)
 
 
-def test_censored_recovery_beats_naive_baselines() -> None:
-    panel = make_panel(days=120, cover=0.85, seed=7)
-    cut = int(120 * 0.7)
-    fits = fit_panel(panel.loc[panel["day"] < cut])
-    metrics = recovery(fits)
-    fills = fill_from_fits(panel, fits, lead_time=2, service=0.95, cut=cut)
-    by_est = fills.groupby("estimator")[["unit_fill", "cycle_service"]].mean()
+def test_censored_recovery_and_shared_dispersion_holdout() -> None:
+    for cover, expected_min_stockout in [(0.85, 0.50), (1.40, 0.15)]:
+        panel = make_panel(days=120, cover=cover, seed=7)
+        cut = int(120 * 0.7)
+        fits = fit_panel(panel.loc[panel["day"] < cut])
+        metrics = recovery(fits)
+        fills = fill_from_fits(panel, fits, lead_time=2, service=0.95, cut=cut, include_poisson=True)
+        by_est = fills.groupby("estimator")[["unit_fill", "cycle_service"]].mean()
 
-    assert len(fits) == 15
-    assert metrics["censored_mae"] < metrics["sales_mae"]
-    assert metrics["sales_mae"] < metrics["drop_mae"]
-    assert abs(metrics["censored_bias"]) < abs(metrics["sales_bias"])
-    assert metrics["interval_coverage"] >= 0.70
-    assert by_est.loc["Censored NB", "cycle_service"] > by_est.loc["Sales mean", "cycle_service"]
+        assert len(fits) == 15
+        assert metrics["stockout_rate"] >= expected_min_stockout
+        assert metrics["censored_mae"] < metrics["sales_mae"]
+        assert metrics["sales_mae"] < metrics["drop_mae"]
+        assert abs(metrics["censored_bias"]) < abs(metrics["sales_bias"])
+        assert metrics["interval_coverage"] >= 0.70
+
+        assert set(by_est.index) == {"Censored NB", "Sales mean", "Drop stockouts", "Sales mean (Poisson)"}
+        assert by_est.loc["Censored NB", "cycle_service"] > by_est.loc["Sales mean", "cycle_service"]
+        assert by_est.loc["Sales mean", "cycle_service"] > by_est.loc["Sales mean (Poisson)", "cycle_service"]
 
 
 def test_replenishment_bridge_and_latent_imputation() -> None:

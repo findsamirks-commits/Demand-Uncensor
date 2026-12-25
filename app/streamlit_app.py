@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from src.bridge import ReplenishmentBridge
 from src.data import make_panel
 from src.eval import fill_from_fits, recovery
 from src.fit import fit_panel, fits_frame
@@ -21,44 +22,64 @@ st.caption("A censored negative binomial for the sales an empty shelf hid.")
 
 
 @st.cache_data(show_spinner="Fitting the censored means…")
-def study(days: int, cover: float, seed: int, lead_time: int, service: float):
+def study(days: int, cover: float, seed: int, lead_time: int, service: float, case_pack: int):
     panel = make_panel(days=days, cover=cover, seed=seed)
     cut = int(days * 0.7)
-    fits = fit_panel(panel.loc[panel["day"] < cut])
+    train_panel = panel.loc[panel["day"] < cut]
+    fits = fit_panel(train_panel)
     table = fits_frame(fits)
     metrics = recovery(fits)
     fills = fill_from_fits(panel, fits, lead_time=lead_time, service=service, cut=cut)
-    return table, metrics, fills.groupby("estimator")[["unit_fill", "cycle_service"]].mean()
+
+    bridge = ReplenishmentBridge(case_pack=case_pack)
+    latent_df = bridge.impute_latent_history(train_panel, fits)
+    latent_summary = (
+        latent_df.groupby(["sku", "hub"], as_index=False)[["sales", "latent_demand"]]
+        .mean()
+        .rename(columns={"sales": "avg_sales", "latent_demand": "mean_latent_demand"})
+    )
+    rec = bridge.recommend(fits, lead_time=lead_time, service=service, case_pack=case_pack)
+
+    series_view = (
+        table.merge(rec[["sku", "hub", "order_up_to"]], on=["sku", "hub"])
+        .merge(latent_summary[["sku", "hub", "mean_latent_demand"]], on=["sku", "hub"])
+    )
+    return series_view, metrics, fills.groupby("estimator")[["unit_fill", "cycle_service"]].mean()
 
 
 with st.sidebar:
     st.header("Shelf")
     cover = st.slider("Inventory cover (fraction of the true mean)", 0.5, 2.0, 0.85, step=0.05)
-    days = st.slider("Days", 60, 140, 90, step=10)
+    days = st.slider("Days", 60, 140, 120, step=10)
     seed = st.number_input("Seed", min_value=0, max_value=999, value=7)
     service = st.slider("Service target", 0.80, 0.99, 0.95, step=0.01)
+    case_pack = st.number_input("Case pack (units)", min_value=1, max_value=48, value=6)
 
-table, metrics, fills = study(int(days), float(cover), int(seed), 2, float(service))
+table, metrics, fills = study(int(days), float(cover), int(seed), 2, float(service), int(case_pack))
 left, mid, right = st.columns(3)
 left.metric("Censored relative MAE", f"{metrics['censored_mae']:.1%}")
 mid.metric("Sales-mean relative MAE", f"{metrics['sales_mae']:.1%}")
 right.metric("Stockout rate", f"{metrics['stockout_rate']:.0%}")
 
-st.subheader("Mean demand by series")
-chart = table.set_index(table["sku"] + " · " + table["hub"])[["mu_true", "censored_mean", "sales_mean", "drop_mean"]]
+st.subheader("Mean demand and imputed latent history by series")
+chart = table.set_index(table["sku"] + " · " + table["hub"])[
+    ["mu_true", "censored_mean", "mean_latent_demand", "sales_mean", "drop_mean"]
+]
 st.bar_chart(chart)
 
-st.subheader("Holdout replenishment")
+st.subheader("Holdout replenishment (shared NB dispersion vs. naive Poisson)")
 st.dataframe(fills.round(3), width="stretch")
 st.caption(
-    "Unit fill is demand served by a two-day order-up-to level. "
-    "Cycle service is the share of those two-day windows the level covered. "
-    f"The 90% interval contains the true mean in {metrics['interval_coverage']:.0%} of series. "
+    "Censored NB, Sales mean, and Drop stockouts share the same fitted NB dispersion r_hat; "
+    "Sales mean (Poisson) isolates the naive-variance baseline. "
+    f"The 90% Wald interval contains the true mean in {metrics['interval_hits']}/{metrics['series_count']} "
+    f"({metrics['interval_coverage']:.0%}) of series. "
+    f"Lost units on fit window: {metrics['lost_units_est']:,.0f} estimated vs {metrics['lost_units_true']:,.0f} missed. "
     f"Average bias: censored {metrics['censored_bias']:+.1%}, sales {metrics['sales_bias']:+.1%}, "
     f"drop {metrics['drop_bias']:+.1%}."
 )
 
-st.subheader("Series estimates")
+st.subheader("Series estimates & ReplenishmentBridge order-up-to quantities")
 st.dataframe(
     table.round(2).sort_values(["sku", "hub"]),
     width="stretch",

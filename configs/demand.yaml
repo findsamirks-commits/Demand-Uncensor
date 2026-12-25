@@ -4,7 +4,8 @@ seed: 7
 data:
   days: 120
   train_fraction: 0.70      # 84 fitting days, 36 holdout days at days=120
-  cover: 0.85               # Poisson inventory draw centered at 85% of true mean
+  cover: 0.85               # Tight cover: ~58% stockout days on seed 7
+  moderate_cover: 1.40      # Moderate cover: ~21% stockout days on seed 7
   skus:
     - Milk-1L
     - Curd-400g

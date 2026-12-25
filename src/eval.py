@@ -21,7 +21,7 @@ def recovery(fits: list[SeriesFit]) -> dict[str, float]:
 
     total_days = sum(f.n_days for f in fits)
     total_stockouts = sum(f.n_stockouts for f in fits)
-    stockout_rate = float(total_stockouts / total_days) if total_days > 0 else 0.0
+    stockout_rate = float(total_days and (total_stockouts / total_days))
 
     rel_c = (censored - mu_true) / mu_true
     rel_s = (sales - mu_true) / mu_true
@@ -44,8 +44,8 @@ def recovery(fits: list[SeriesFit]) -> dict[str, float]:
     }
 
 
-def _baseline_order_up_to(mean_daily: float, lead_time: int, service: float) -> int:
-    """Standard Poisson base-stock quantile around an unadjusted daily mean estimate."""
+def _poisson_order_up_to(mean_daily: float, lead_time: int, service: float) -> int:
+    """Naive Poisson base-stock quantile ignoring overdispersion."""
     lam = max(float(mean_daily) * int(lead_time), 1e-6)
     return int(poisson.ppf(float(service), lam))
 
@@ -56,8 +56,14 @@ def fill_from_fits(
     lead_time: int = 2,
     service: float = 0.95,
     cut: int | None = None,
+    include_poisson: bool = True,
 ) -> pd.DataFrame:
-    """Evaluate holdout multi-day unit fill rate and cycle service level per estimator."""
+    """Evaluate holdout unit fill and cycle service using one shared NB dispersion per series.
+
+    Scoring all three mean estimators (Censored NB, Sales mean, Drop stockouts) through the
+    same `service_quantile(..., r=fit.r_hat)` isolates the effect of mean uncensoring from
+    the dispersion model. Optionally appends `Sales mean (Poisson)` as a naive-variance reference.
+    """
     if cut is None:
         cut = int(panel["day"].nunique() * 0.7)
 
@@ -78,9 +84,13 @@ def fill_from_fits(
 
         levels = {
             "Censored NB": service_quantile(fit.censored_mean, fit.r_hat, lead_time=step, service=service),
-            "Sales mean": _baseline_order_up_to(fit.sales_mean, lead_time=step, service=service),
-            "Drop stockouts": _baseline_order_up_to(fit.drop_mean, lead_time=step, service=service),
+            "Sales mean": service_quantile(fit.sales_mean, fit.r_hat, lead_time=step, service=service),
+            "Drop stockouts": service_quantile(fit.drop_mean, fit.r_hat, lead_time=step, service=service),
         }
+        if include_poisson:
+            levels["Sales mean (Poisson)"] = _poisson_order_up_to(
+                fit.sales_mean, lead_time=step, service=service
+            )
 
         for name, level in levels.items():
             served = np.minimum(windows, level)

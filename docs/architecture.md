@@ -33,6 +33,7 @@ retail-demand-tft (tft_mean) ──┐
 Demand-Uncensor (mu_hat, r) ───┴──▶ ReplenishmentBridge.impute_latent_history() ──▶ Deep-RL-Replenish
 ```
 
-* **`retail-demand-tft` Blend:** Averages external temporal forecast means with the uncensored mean prior to computing the service quantile.
-* **`Deep-RL-Replenish` De-Biasing:** Replaces capped stockout sales with `latent_demand = inventory + excess_demand` so reinforcement learning agents never learn to under-order after repeated stockouts.
-* **Case-Pack Alignment:** Rounds the resulting `order_up_to` quantity upward to the configured `case_pack` multiple.
+* **`retail-demand-tft` Blend:** `blend_mean(censored_mean, tft_mean)` averages external temporal forecast means with `censored_mean` (weighted by `tft_weight`, defaulting to `0.50`) prior to computing the service quantile.
+* **`Deep-RL-Replenish` De-Biasing:** `impute_latent_history()` replaces capped stockout sales with `latent_demand = inventory + excess_demand` so reinforcement learning agents never learn to under-order after repeated stockouts.
+* **Case-Pack Alignment:** `order_up_to()` rounds the resulting two-day service quantile upward to the configured `case_pack` multiple.
+* **Fair Holdout Evaluation:** `fill_from_fits()` evaluates `Censored NB`, `Sales mean`, and `Drop stockouts` using the same Negative Binomial service quantile and shared dispersion `r_hat`, isolating mean-recovery gains while listing `Sales mean (Poisson)` separately.
