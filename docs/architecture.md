@@ -37,3 +37,14 @@ Demand-Uncensor (mu_hat, r) ───┴──▶ ReplenishmentBridge.impute_lat
 * **`Deep-RL-Replenish` De-Biasing:** `impute_latent_history()` replaces capped stockout sales with `latent_demand = inventory + excess_demand` so reinforcement learning agents never learn to under-order after repeated stockouts.
 * **Case-Pack Alignment:** `order_up_to()` rounds the resulting two-day service quantile upward to the configured `case_pack` multiple.
 * **Fair Holdout Evaluation:** `fill_from_fits()` evaluates `Censored NB`, `Sales mean`, and `Drop stockouts` using the same Negative Binomial service quantile and shared dispersion `r_hat`, isolating mean-recovery gains while listing `Sales mean (Poisson)` separately.
+
+---
+
+## 4. Continuous Sales Adaptation (`src/gamma.py` & FreshRetailNet-50K)
+
+Normalized retail datasets such as **FreshRetailNet-50K** (`sale_amount`) report scaled continuous quantities rather than raw integer unit counts. `src/gamma.py` replaces the discrete Negative Binomial likelihood with a **Right-Censored Hurdle Gamma** likelihood:
+
+* **In-stock positive day ($s_t > 0$, `stockout = False`):** $\log f(s_t \mid k, \theta)$ with $\theta = \mu_+ / k$.
+* **In-stock zero day ($s_t = 0$, `stockout = False`):** Empirical point-mass weight $1 - \pi_+$, where total expected demand is $\mu = \pi_+ \mu_+$.
+* **Censored day ($s_t \ge \text{cap}_t > 0$, `stockout = True`):** Upper tail survival $\log \text{gammaincc}(k, \text{cap}_t / \theta)$.
+* **Excess demand above cap:** Exact ratio identity $E[D_+ \mid D_+ \ge c] = \mu_+ \, \text{gammaincc}(k + 1, c / \theta) / \text{gammaincc}(k, c / \theta)$.

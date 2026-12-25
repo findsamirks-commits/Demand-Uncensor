@@ -1,4 +1,4 @@
-# Dark-Store Sales Ledger CSV Contract
+# Dark-Store Sales Ledger CSV Contract & FreshRetailNet-50K Sample
 
 `python -m src.uncensor --catalog sales.csv --out estimates.csv` scores a CSV with the following columns:
 
@@ -13,4 +13,12 @@
 | `closing_stock` | int | No | End-of-day remaining stock (`stockout` inferred as `closing_stock <= 0` if `stockout` is omitted) |
 | `tft_mean` | float | No | Optional daily mean forecast from `retail-demand-tft` for `ReplenishmentBridge` blending |
 
-Do not commit a live extract. `data/*.csv` and `estimates.csv` are gitignored.
+## Real-World Dataset Attribution (`freshretail_sample.parquet`)
+
+`data/freshretail_sample.parquet` is a 300-series in-stock subset extracted deterministically (`seed = 7`) from **FreshRetailNet-50K** (`Dingdong-Inc/FreshRetailNet-50K`, 50,000 store-product series across 898 stores in 18 cities), licensed under **Creative Commons Attribution 4.0 International (CC BY 4.0)**. Re-extract from full `train.parquet` via:
+
+```bash
+python -m src.freshretail --refresh-sample path/to/train.parquet
+```
+
+Do not commit a private extract. `data/*.csv` and `estimates.csv` are gitignored.

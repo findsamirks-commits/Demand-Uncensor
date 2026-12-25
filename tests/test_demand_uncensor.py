@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import pytest
+from scipy.stats import gamma as scipy_gamma
 from scipy.stats import nbinom
 
 from src.baselines import drop_stockouts_mean, sales_mean
@@ -11,6 +13,8 @@ from src.bridge import ReplenishmentBridge
 from src.data import make_panel
 from src.eval import fill_from_fits, recovery
 from src.fit import fit_panel
+from src.freshretail import load_freshretail_sample, run_freshretail_benchmark
+from src.gamma import gamma_excess_demand, gamma_log_pdf, gamma_survival
 from src.nb import (
     censored_log_likelihood,
     conditional_expected_demand,
@@ -118,3 +122,24 @@ def test_cli_catalog_scoring(tmp_path) -> None:
     assert len(res) == 15
     assert {"censored_mean", "r_hat", "ci_low", "ci_high", "order_up_to"}.issubset(res.columns)
     assert (res["order_up_to"] % 12 == 0).all()
+
+
+def test_gamma_identities_and_freshretail_real_benchmark() -> None:
+    mu_pos, k = 1.8, 3.0
+    scale = mu_pos / k
+    xs = np.array([0.2, 0.8, 1.8, 3.5])
+    np.testing.assert_allclose(np.exp(gamma_log_pdf(xs, mu_pos, k)), scipy_gamma.pdf(xs, a=k, scale=scale), atol=1e-10)
+    np.testing.assert_allclose(gamma_survival(xs, mu_pos, k), scipy_gamma.sf(xs, a=k, scale=scale), atol=1e-10)
+
+    exc = gamma_excess_demand(np.array([2.0]), mu_pos, k)[0]
+    grid = np.linspace(2.0, 20.0, 20000)
+    pdf = scipy_gamma.pdf(grid, a=k, scale=scale)
+    direct_exc = float(np.trapezoid((grid - 2.0) * pdf, grid) / scipy_gamma.sf(2.0, a=k, scale=scale))
+    assert exc == pytest.approx(direct_exc, rel=1e-3)
+
+    sample = load_freshretail_sample()
+    metrics, _, fills = run_freshretail_benchmark(sample.head(3000), cover=0.90, seed=7)
+    by_est = fills.groupby("estimator")[["unit_fill", "cycle_service"]].mean()
+    assert metrics["censored_mae"] < metrics["sales_mae"]
+    assert metrics["sales_mae"] < metrics["drop_mae"]
+    assert by_est.loc["Censored Gamma", "cycle_service"] > by_est.loc["Sales mean", "cycle_service"]
