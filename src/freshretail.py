@@ -160,9 +160,17 @@ def run_freshretail_benchmark(
 
     total_days = sum(f.n_days for f in fits)
     total_out = sum(f.n_stockouts for f in fits)
+    raw_amounts = data["sale_amount"].to_numpy(dtype=np.float64)
+    scaled_amounts = raw_amounts * 10.0
+    non_int_mask = ~np.isclose(scaled_amounts, np.round(scaled_amounts), atol=1e-4)
+    nonzero_amt_mask = raw_amounts > 0.0
+    non_int_all = float(np.mean(non_int_mask)) if raw_amounts.size > 0 else 0.0
+    non_int_nz = float(np.mean(non_int_mask[nonzero_amt_mask])) if np.any(nonzero_amt_mask) else 0.0
     metrics = {
         "n_series": int(len(fits)),
         "stockout_rate": float(total_out / total_days) if total_days > 0 else 0.0,
+        "non_integer_share": non_int_all,
+        "non_integer_nonzero_share": non_int_nz,
         "censored_mae": float(np.mean(np.abs(rel_c))),
         "censored_bias": float(np.mean(rel_c)),
         "sales_mae": float(np.mean(np.abs(rel_s))),
@@ -191,7 +199,8 @@ def main(argv: list[str] | None = None) -> None:
         by_est = fills.groupby("estimator")[["unit_fill", "cycle_service"]].mean()
         print(
             f"=== FreshRetailNet-50K ({metrics['n_series']} series, cover={cover:.2f}, "
-            f"stockouts={metrics['stockout_rate']:.1%}) ==="
+            f"stockouts={metrics['stockout_rate']:.1%}, non-int daily={metrics['non_integer_share']:.2%} all / "
+            f"{metrics['non_integer_nonzero_share']:.2%} non-zero) ==="
         )
         print(
             f"Lost normalized demand: estimated {metrics['lost_units_est']:,.1f} vs "

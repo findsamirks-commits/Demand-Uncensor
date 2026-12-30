@@ -142,4 +142,6 @@ def test_gamma_identities_and_freshretail_real_benchmark() -> None:
     by_est = fills.groupby("estimator")[["unit_fill", "cycle_service"]].mean()
     assert metrics["censored_mae"] < metrics["sales_mae"]
     assert metrics["sales_mae"] < metrics["drop_mae"]
+    assert 0.0 < metrics["non_integer_share"] < 0.05
+    assert metrics["non_integer_nonzero_share"] >= metrics["non_integer_share"]
     assert by_est.loc["Censored Gamma", "cycle_service"] > by_est.loc["Sales mean", "cycle_service"]
